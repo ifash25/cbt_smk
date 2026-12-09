@@ -1,0 +1,4 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(config|app|database)(/|$) - [F,L]
+</IfModule>
