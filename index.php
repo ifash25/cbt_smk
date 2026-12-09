@@ -98,6 +98,57 @@ if ($role === 'siswa') {
     exit;
 }
 
+if ($role === 'pengawas') {
+    require_once __DIR__ . '/app/proctor_service.php';
+    $pdo = getDbConnection();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            $_SESSION['flash_msg'] = ['ok' => false, 'msg' => 'Token CSRF tidak valid. Silakan muat ulang halaman.'];
+        } else {
+            $_SESSION['flash_msg'] = handleProctorPostAction($pdo, $_POST, $user);
+        }
+        $redirRoom = trim((string) ($_GET['room'] ?? ''));
+        $redirExam = (int) ($_GET['exam_id'] ?? 0);
+        $qsParts = [];
+        if ($redirRoom !== '') {
+            $qsParts[] = 'room=' . urlencode($redirRoom);
+        }
+        if ($redirExam > 0) {
+            $qsParts[] = 'exam_id=' . $redirExam;
+        }
+        $loc = 'index.php' . (!empty($qsParts) ? '?' . implode('&', $qsParts) : '');
+        header('Location: ' . $loc);
+        exit;
+    }
+
+    $flash = $_SESSION['flash_msg'] ?? null;
+    unset($_SESSION['flash_msg']);
+    $alertHtml = '';
+    if (is_array($flash) && isset($flash['msg'])) {
+        $isOk = !empty($flash['ok']);
+        $bg = $isOk ? '#ecfdf5' : '#fef2f2';
+        $border = $isOk ? '#a7f3d0' : '#fecaca';
+        $color = $isOk ? '#047857' : '#b91c1c';
+        $alertHtml = '<div style="background:' . $bg . ';border:1px solid ' . $border . ';color:' . $color . ';padding:11px 14px;border-radius:10px;margin-bottom:16px;font-size:0.85rem;font-weight:600;">'
+            . htmlspecialchars((string) $flash['msg'], ENT_QUOTES, 'UTF-8')
+            . '</div>';
+    }
+
+    $schoolProfile = getSchoolProfile($pdo);
+    $schoolName = (string) ($schoolProfile['school_name'] ?? 'SMK Informatika Al-Irsyad Al-Islamiyyah Kota Cirebon');
+    $academicYear = (string) ($schoolProfile['academic_year'] ?? 'TA 2026/2027');
+
+    $selectedRoom = trim((string) ($_GET['room'] ?? ''));
+    $selectedExamId = (int) ($_GET['exam_id'] ?? 0);
+    $rooms = getProctorRooms($pdo);
+    $proctorExams = getProctorExams($pdo, $selectedRoom !== '' ? $selectedRoom : null);
+    $participants = getProctorParticipants($pdo, $selectedExamId > 0 ? $selectedExamId : null, $selectedRoom !== '' ? $selectedRoom : null);
+
+    require_once __DIR__ . '/views/proctor/portal.php';
+    exit;
+}
+
 if ($role !== 'admin') {
     http_response_code(403);
     echo '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Akses Ditolak</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;background:#f8fafc;color:#0f172a;">';
