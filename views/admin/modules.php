@@ -480,6 +480,7 @@ $csrf = csrfToken();
     <div class="mod-head">
       <h2>Tambah Data Siswa</h2>
       <div class="mod-actions">
+        <button type="button" class="mod-btn-sec" id="btnOpenImportCsv">&#8679; Import CSV</button>
         <a class="mod-btn-sec" href="index.php?page=students&amp;export=csv">&#8681; Export CSV</a>
         <span class="mod-pill"><?= count($students) ?> Siswa</span>
       </div>
@@ -511,33 +512,57 @@ $csrf = csrfToken();
   <div class="mod-card">
     <div class="mod-head">
       <h2>Daftar Peserta Ujian (Siswa)</h2>
+      <div class="mod-actions">
+        <select id="filterStudentClass" class="mod-sel" style="max-width:170px;padding:6px 10px;font-size:0.8rem;">
+          <option value="">Semua Kelas</option>
+          <?php foreach ($classes as $c): ?>
+            <option value="<?= htmlspecialchars(strtolower((string) $c['name']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string) $c['name'], ENT_QUOTES, 'UTF-8') ?></option>
+          <?php endforeach; ?>
+        </select>
+        <input type="search" id="searchStudentInput" class="mod-inp" placeholder="Cari NIS / nama siswa..." style="max-width:210px;padding:6px 10px;font-size:0.8rem;">
+      </div>
     </div>
     <div style="overflow-x:auto;">
-      <table class="mod-table">
+      <table class="mod-table" id="tableStudents">
         <thead><tr><th>Username / NIS</th><th>Nama Lengkap</th><th>Kelas</th><th>Ruang</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody>
           <?php if (empty($students)): ?>
             <tr><td colspan="6" style="text-align:center;color:#64748b;">Belum ada data siswa.</td></tr>
           <?php else: ?>
             <?php foreach ($students as $st): ?>
-              <tr>
-                <td><strong><?= htmlspecialchars((string) $st['username'], ENT_QUOTES, 'UTF-8') ?></strong></td>
-                <td><?= htmlspecialchars((string) $st['full_name'], ENT_QUOTES, 'UTF-8') ?></td>
-                <td><?= htmlspecialchars((string) ($st['class_name'] ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                <td><?= htmlspecialchars((string) ($st['room_name'] ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
+              <?php
+              $stId = (int) ($st['id'] ?? 0);
+              $stUser = (string) ($st['username'] ?? '');
+              $stNis = (string) ($st['nip_nis'] ?? '');
+              $stName = (string) ($st['full_name'] ?? '');
+              $stClass = (string) ($st['class_name'] ?? '');
+              $stRoomId = (int) ($st['room_id'] ?? 0);
+              $stRoomName = (string) ($st['room_name'] ?? '');
+              ?>
+              <tr data-class="<?= htmlspecialchars(strtolower($stClass), ENT_QUOTES, 'UTF-8') ?>">
+                <td>
+                  <strong><?= htmlspecialchars($stUser, ENT_QUOTES, 'UTF-8') ?></strong>
+                  <?php if ($stNis !== '' && $stNis !== $stUser): ?>
+                    <div style="font-size:0.74rem;color:#64748b;">NIS: <?= htmlspecialchars($stNis, ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php endif; ?>
+                </td>
+                <td><?= htmlspecialchars($stName, ENT_QUOTES, 'UTF-8') ?></td>
+                <td><?= htmlspecialchars($stClass !== '' ? $stClass : '-', ENT_QUOTES, 'UTF-8') ?></td>
+                <td><?= htmlspecialchars($stRoomName !== '' ? $stRoomName : '-', ENT_QUOTES, 'UTF-8') ?></td>
                 <td><span class="mod-badge <?= !empty($st['is_active']) ? 'ok' : 'warn' ?>"><?= !empty($st['is_active']) ? 'Aktif' : 'Nonaktif' ?></span></td>
                 <td>
                   <div class="mod-actions">
+                    <button type="button" class="mod-btn-edit btn-edit-student" data-id="<?= $stId ?>" data-username="<?= htmlspecialchars($stUser, ENT_QUOTES, 'UTF-8') ?>" data-nis="<?= htmlspecialchars($stNis, ENT_QUOTES, 'UTF-8') ?>" data-name="<?= htmlspecialchars($stName, ENT_QUOTES, 'UTF-8') ?>" data-class="<?= htmlspecialchars($stClass, ENT_QUOTES, 'UTF-8') ?>" data-room="<?= $stRoomId ?>">Edit</button>
                     <form method="post" style="display:inline;">
                       <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                       <input type="hidden" name="admin_action" value="toggle_user_active">
-                      <input type="hidden" name="id" value="<?= (int) $st['id'] ?>">
+                      <input type="hidden" name="id" value="<?= $stId ?>">
                       <button type="submit" class="mod-btn-sec">Toggle</button>
                     </form>
-                    <form method="post" style="display:inline;" onsubmit="return confirm('Hapus akun siswa ini?');">
+                    <form method="post" style="display:inline;" onsubmit="return confirm('Hapus akun siswa <?= htmlspecialchars(addslashes($stName), ENT_QUOTES, 'UTF-8') ?>?');">
                       <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                       <input type="hidden" name="admin_action" value="delete_user">
-                      <input type="hidden" name="id" value="<?= (int) $st['id'] ?>">
+                      <input type="hidden" name="id" value="<?= $stId ?>">
                       <button type="submit" class="mod-btn-del">Hapus</button>
                     </form>
                   </div>
@@ -549,6 +574,143 @@ $csrf = csrfToken();
       </table>
     </div>
   </div>
+
+  <div class="cs-modal-backdrop" id="editStudentModal" role="dialog" aria-modal="true" aria-labelledby="editStudentTitle">
+    <div class="cs-modal">
+      <h3 id="editStudentTitle">Edit Data Peserta Ujian (Siswa)</h3>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="admin_action" value="update_student">
+        <input type="hidden" name="id" id="editStudentId" value="">
+        <div class="cs-form-grid">
+          <div class="cs-field">
+            <label for="editStudentUsername">Username Login</label>
+            <input type="text" name="username" id="editStudentUsername" class="mod-inp" required>
+          </div>
+          <div class="cs-field">
+            <label for="editStudentNis">NIS</label>
+            <input type="text" name="nip_nis" id="editStudentNis" class="mod-inp">
+          </div>
+        </div>
+        <div class="cs-field">
+          <label for="editStudentName">Nama Lengkap Siswa</label>
+          <input type="text" name="full_name" id="editStudentName" class="mod-inp" required>
+        </div>
+        <div class="cs-form-grid">
+          <div class="cs-field">
+            <label for="editStudentClass">Kelas</label>
+            <select name="class_name" id="editStudentClass" class="mod-sel">
+              <option value="">-- Tanpa Kelas --</option>
+              <?php foreach ($classes as $c): ?>
+                <option value="<?= htmlspecialchars((string) $c['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string) $c['name'], ENT_QUOTES, 'UTF-8') ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="cs-field">
+            <label for="editStudentRoom">Ruang Ujian</label>
+            <select name="room_id" id="editStudentRoom" class="mod-sel">
+              <option value="0">-- Tanpa Ruang --</option>
+              <?php foreach ($rooms as $r): ?>
+                <option value="<?= (int) $r['id'] ?>"><?= htmlspecialchars((string) $r['code'] . ' - ' . (string) $r['name'], ENT_QUOTES, 'UTF-8') ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        </div>
+        <div class="cs-field">
+          <label for="editStudentPassword">Reset Password (kosongkan jika tidak diubah)</label>
+          <input type="text" name="password" id="editStudentPassword" class="mod-inp" placeholder="Minimal 6 karakter">
+        </div>
+        <div class="cs-modal-foot">
+          <button type="button" class="mod-btn-sec" data-close-modal="editStudentModal">Batal</button>
+          <button type="submit" class="mod-btn-pri">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="cs-modal-backdrop" id="importCsvModal" role="dialog" aria-modal="true" aria-labelledby="importCsvTitle">
+    <div class="cs-modal">
+      <h3 id="importCsvTitle">Import Data Siswa dari CSV</h3>
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="admin_action" value="import_students_csv">
+        <div class="cs-field">
+          <label for="csvFileInput">Pilih File CSV (.csv)</label>
+          <input type="file" name="csv_file" id="csvFileInput" class="mod-inp" accept=".csv,text/csv" required>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;font-size:0.78rem;color:#475569;line-height:1.5;">
+          <strong>Urutan Kolom CSV:</strong><br>
+          <code>username,nis,nama_lengkap,kelas,jurusan,kode_ruang</code><br>
+          Contoh: <code>242510002,242510002,Ahmad Afif,XII TJKT 1,TJKT,LAB-01</code><br>
+          <em>Password default akun baru: <strong>123456</strong>. Username duplikat dilewati otomatis.</em>
+        </div>
+        <div class="cs-modal-foot">
+          <button type="button" class="mod-btn-sec" data-close-modal="importCsvModal">Batal</button>
+          <button type="submit" class="mod-btn-pri">Unggah &amp; Import</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    const searchInp = document.getElementById('searchStudentInput');
+    const classSel = document.getElementById('filterStudentClass');
+    const table = document.getElementById('tableStudents');
+
+    function filterStudents() {
+      if (!table) return;
+      const q = (searchInp ? searchInp.value : '').toLowerCase().trim();
+      const cls = (classSel ? classSel.value : '').toLowerCase().trim();
+      table.querySelectorAll('tbody tr').forEach(function(tr) {
+        const rowCls = (tr.getAttribute('data-class') || '').toLowerCase();
+        const matchClass = !cls || rowCls === cls;
+        const matchText = !q || tr.textContent.toLowerCase().includes(q);
+        tr.style.display = (matchClass && matchText) ? '' : 'none';
+      });
+    }
+
+    if (searchInp) searchInp.addEventListener('input', filterStudents);
+    if (classSel) classSel.addEventListener('change', filterStudents);
+
+    const editModal = document.getElementById('editStudentModal');
+    document.querySelectorAll('.btn-edit-student').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        document.getElementById('editStudentId').value = btn.getAttribute('data-id') || '';
+        document.getElementById('editStudentUsername').value = btn.getAttribute('data-username') || '';
+        document.getElementById('editStudentNis').value = btn.getAttribute('data-nis') || '';
+        document.getElementById('editStudentName').value = btn.getAttribute('data-name') || '';
+        document.getElementById('editStudentClass').value = btn.getAttribute('data-class') || '';
+        document.getElementById('editStudentRoom').value = btn.getAttribute('data-room') || '0';
+        document.getElementById('editStudentPassword').value = '';
+        if (editModal) editModal.classList.add('show');
+      });
+    });
+
+    const importModal = document.getElementById('importCsvModal');
+    const btnImport = document.getElementById('btnOpenImportCsv');
+    if (btnImport && importModal) {
+      btnImport.addEventListener('click', function() {
+        importModal.classList.add('show');
+      });
+    }
+
+    document.querySelectorAll('[data-close-modal]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        const targetId = btn.getAttribute('data-close-modal');
+        const m = targetId ? document.getElementById(targetId) : null;
+        if (m) m.classList.remove('show');
+      });
+    });
+
+    [editModal, importModal].forEach(function(modal) {
+      if (!modal) return;
+      modal.addEventListener('click', function(ev) {
+        if (ev.target === modal) modal.classList.remove('show');
+      });
+    });
+  })();
+  </script>
 
 <?php elseif ($currentPage === 'teachers' || $currentPage === 'proctors'): ?>
   <?php

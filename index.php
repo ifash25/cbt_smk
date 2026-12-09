@@ -20,7 +20,7 @@ if ($role === 'guru') {
         if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
             $_SESSION['flash_msg'] = ['ok' => false, 'msg' => 'Token CSRF tidak valid. Silakan muat ulang halaman.'];
         } else {
-            $_SESSION['flash_msg'] = handleTeacherPostAction($pdo, $_POST, $user);
+            $_SESSION['flash_msg'] = handleTeacherPostAction($pdo, $_POST, $user, $_FILES);
         }
         header('Location: index.php?section=' . urlencode($teacherSection));
         exit;
@@ -116,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         $_SESSION['flash_msg'] = ['ok' => false, 'msg' => 'Token CSRF tidak valid. Silakan muat ulang halaman.'];
     } else {
-        $_SESSION['flash_msg'] = handleAdminPostAction($pdo, $_POST, $user);
+        $_SESSION['flash_msg'] = handleAdminPostAction($pdo, $_POST, $user, $_FILES);
     }
     header('Location: index.php?page=' . urlencode($currentPage));
     exit;

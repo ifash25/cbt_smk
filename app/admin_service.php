@@ -214,7 +214,7 @@ function getAdminModuleData(PDO $pdo, string $page): array
     return $data;
 }
 
-function handleAdminPostAction(PDO $pdo, array $post, array $currentUser): array
+function handleAdminPostAction(PDO $pdo, array $post, array $currentUser, array $files = []): array
 {
     $action = (string) ($post['admin_action'] ?? '');
     $adminId = (int) ($currentUser['id'] ?? 0);
@@ -417,6 +417,128 @@ function handleAdminPostAction(PDO $pdo, array $post, array $currentUser): array
 
             logActivity($pdo, $adminId, 'CREATE_USER', "Menambah akun {$targetRole}: {$fullName} ({$username})");
             return ['ok' => true, 'msg' => "Akun {$targetRole} '{$fullName}' berhasil ditambahkan."];
+        }
+
+        if ($action === 'update_student') {
+            $id = (int) ($post['id'] ?? 0);
+            $username = trim((string) ($post['username'] ?? ''));
+            $nipNis = trim((string) ($post['nip_nis'] ?? ''));
+            $fullName = trim((string) ($post['full_name'] ?? ''));
+            $className = trim((string) ($post['class_name'] ?? '')) ?: null;
+            $roomId = (int) ($post['room_id'] ?? 0) ?: null;
+            $newPass = trim((string) ($post['password'] ?? ''));
+
+            if ($id <= 0 || $username === '' || $fullName === '') {
+                return ['ok' => false, 'msg' => 'ID, username, dan nama lengkap siswa wajib diisi.'];
+            }
+
+            $chk = $pdo->prepare('SELECT id FROM users WHERE username = :u AND id <> :id LIMIT 1');
+            $chk->execute(['u' => $username, 'id' => $id]);
+            if ($chk->fetch()) {
+                return ['ok' => false, 'msg' => "Username '{$username}' sudah digunakan akun lain."];
+            }
+
+            $majorCode = null;
+            if ($className !== null) {
+                $stmtMaj = $pdo->prepare('SELECT major_code FROM classes WHERE name = :cname LIMIT 1');
+                $stmtMaj->execute(['cname' => $className]);
+                $majRow = $stmtMaj->fetch();
+                if (is_array($majRow) && !empty($majRow['major_code'])) {
+                    $majorCode = strtoupper(trim((string) $majRow['major_code']));
+                }
+            }
+
+            $sql = 'UPDATE users SET username = :u, nip_nis = :nn, full_name = :fn, class_name = :cls, major_code = :mc, room_id = :rid';
+            $params = [
+                'u'   => $username,
+                'nn'  => $nipNis !== '' ? $nipNis : $username,
+                'fn'  => $fullName,
+                'cls' => $className,
+                'mc'  => $majorCode,
+                'rid' => $roomId,
+                'id'  => $id,
+            ];
+            if ($newPass !== '') {
+                if (strlen($newPass) < 6) {
+                    return ['ok' => false, 'msg' => 'Password baru siswa minimal 6 karakter.'];
+                }
+                $sql .= ', password_hash = :pw';
+                $params['pw'] = password_hash($newPass, PASSWORD_DEFAULT);
+            }
+            $sql .= " WHERE id = :id AND role = 'siswa'";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+
+            logActivity($pdo, $adminId, 'UPDATE_STUDENT', "Memperbarui data siswa #{$id} ({$fullName})");
+            return ['ok' => true, 'msg' => "Data siswa '{$fullName}' berhasil diperbarui."];
+        }
+
+        if ($action === 'import_students_csv') {
+            if (empty($files['csv_file']['tmp_name']) || (int) ($files['csv_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                return ['ok' => false, 'msg' => 'Silakan pilih file CSV data siswa terlebih dahulu.'];
+            }
+
+            $tmpPath = (string) $files['csv_file']['tmp_name'];
+            $raw = (string) file_get_contents($tmpPath);
+            $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
+            $lines = preg_split('/\r\n|\r|\n/', trim($raw)) ?: [];
+            if (count($lines) < 2) {
+                return ['ok' => false, 'msg' => 'File CSV kosong atau tidak memiliki baris data.'];
+            }
+
+            $delimiter = (substr_count($lines[0], ';') > substr_count($lines[0], ',')) ? ';' : ',';
+            $roomMap = [];
+            foreach (safeFetchAllQuery($pdo, 'SELECT id, code FROM exam_rooms') as $rm) {
+                $roomMap[strtoupper(trim((string) ($rm['code'] ?? '')))] = (int) $rm['id'];
+            }
+
+            $defaultPassHash = password_hash('123456', PASSWORD_DEFAULT);
+            $stmtCheck = $pdo->prepare('SELECT id FROM users WHERE username = :u LIMIT 1');
+            $stmtInsert = $pdo->prepare('INSERT INTO users (username, nip_nis, password_hash, full_name, role, class_name, major_code, room_id, is_active) VALUES (:u, :nn, :pw, :fn, \'siswa\', :cls, :mc, :rid, 1)');
+
+            $inserted = 0;
+            $skipped = 0;
+            foreach ($lines as $idx => $line) {
+                if (trim($line) === '') {
+                    continue;
+                }
+                $cols = str_getcsv($line, $delimiter);
+                if ($idx === 0 && in_array(strtolower(trim((string) ($cols[0] ?? ''))), ['username', 'nis'], true)) {
+                    continue;
+                }
+                $username = trim((string) ($cols[0] ?? ''));
+                $nis      = trim((string) ($cols[1] ?? ''));
+                $fullName = trim((string) ($cols[2] ?? ''));
+                $clsName  = trim((string) ($cols[3] ?? '')) ?: null;
+                $majCode  = strtoupper(trim((string) ($cols[4] ?? ''))) ?: null;
+                $roomCode = strtoupper(trim((string) ($cols[5] ?? '')));
+                $roomId   = ($roomCode !== '' && isset($roomMap[$roomCode])) ? $roomMap[$roomCode] : null;
+
+                if ($username === '' || $fullName === '') {
+                    $skipped++;
+                    continue;
+                }
+
+                $stmtCheck->execute(['u' => $username]);
+                if ($stmtCheck->fetch()) {
+                    $skipped++;
+                    continue;
+                }
+
+                $stmtInsert->execute([
+                    'u'   => $username,
+                    'nn'  => $nis !== '' ? $nis : $username,
+                    'pw'  => $defaultPassHash,
+                    'fn'  => $fullName,
+                    'cls' => $clsName,
+                    'mc'  => $majCode,
+                    'rid' => $roomId,
+                ]);
+                $inserted++;
+            }
+
+            logActivity($pdo, $adminId, 'IMPORT_STUDENTS', "Import CSV siswa: {$inserted} berhasil, {$skipped} dilewati");
+            return ['ok' => true, 'msg' => "Import CSV selesai: {$inserted} siswa ditambahkan, {$skipped} baris dilewati (kosong/duplikat)."];
         }
 
         if ($action === 'toggle_user_active') {
