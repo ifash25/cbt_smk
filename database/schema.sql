@@ -100,11 +100,28 @@ CREATE TABLE IF NOT EXISTS exam_results (
     exam_id INT UNSIGNED NOT NULL,
     student_id INT UNSIGNED NOT NULL,
     score DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    started_at DATETIME NULL,
     submitted_at DATETIME NULL,
     status ENUM('in_progress', 'submitted', 'graded') NOT NULL DEFAULT 'in_progress',
     UNIQUE KEY uq_exam_student (exam_id, student_id),
     CONSTRAINT fk_results_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
     CONSTRAINT fk_results_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS exam_answers (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    exam_id INT UNSIGNED NOT NULL,
+    student_id INT UNSIGNED NOT NULL,
+    question_id INT UNSIGNED NOT NULL,
+    answer_text TEXT NULL,
+    is_flagged TINYINT(1) NOT NULL DEFAULT 0,
+    is_correct TINYINT(1) NULL,
+    points_earned DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_exam_student_question (exam_id, student_id, question_id),
+    CONSTRAINT fk_answers_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+    CONSTRAINT fk_answers_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_answers_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS activity_logs (

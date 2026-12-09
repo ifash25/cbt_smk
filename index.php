@@ -48,6 +48,56 @@ if ($role === 'guru') {
     exit;
 }
 
+if ($role === 'siswa') {
+    require_once __DIR__ . '/app/student_service.php';
+    $pdo = getDbConnection();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+            $_SESSION['flash_msg'] = ['ok' => false, 'msg' => 'Token CSRF tidak valid. Silakan muat ulang halaman.'];
+            header('Location: index.php');
+            exit;
+        }
+        $resAction = handleStudentPostAction($pdo, $_POST, $user);
+        $_SESSION['flash_msg'] = ['ok' => !empty($resAction['ok']), 'msg' => (string) ($resAction['msg'] ?? '')];
+        $redirExamId = (int) ($resAction['redirect_exam_id'] ?? 0);
+        $nextQ = max(0, (int) ($resAction['next_q'] ?? 0));
+        if ($redirExamId > 0 && ($resAction['ok'] ?? false)) {
+            $hasNextQ = isset($resAction['next_q']);
+            $qs = 'exam_id=' . $redirExamId . ($hasNextQ ? '&q=' . $nextQ : '');
+            header('Location: index.php?' . $qs);
+        } else {
+            header('Location: index.php');
+        }
+        exit;
+    }
+
+    $flash = $_SESSION['flash_msg'] ?? null;
+    unset($_SESSION['flash_msg']);
+    $alertHtml = '';
+    if (is_array($flash) && isset($flash['msg'])) {
+        $isOk = !empty($flash['ok']);
+        $bg = $isOk ? '#ecfdf5' : '#fef2f2';
+        $border = $isOk ? '#a7f3d0' : '#fecaca';
+        $color = $isOk ? '#047857' : '#b91c1c';
+        $alertHtml = '<div style="background:' . $bg . ';border:1px solid ' . $border . ';color:' . $color . ';padding:11px 14px;border-radius:10px;margin-bottom:16px;font-size:0.85rem;font-weight:600;">'
+            . htmlspecialchars((string) $flash['msg'], ENT_QUOTES, 'UTF-8')
+            . '</div>';
+    }
+
+    $schoolProfile = getSchoolProfile($pdo);
+    $schoolName = (string) ($schoolProfile['school_name'] ?? 'SMK Informatika Al-Irsyad Al-Islamiyyah Kota Cirebon');
+    $academicYear = (string) ($schoolProfile['academic_year'] ?? 'TA 2026/2027');
+
+    $activeExamId = (int) ($_GET['exam_id'] ?? 0);
+    $currentQIndex = max(0, (int) ($_GET['q'] ?? 0));
+    $activeSession = $activeExamId > 0 ? getStudentActiveSession($pdo, (int) ($user['id'] ?? 0), $activeExamId) : null;
+    $studentExams = getStudentExams($pdo, (int) ($user['id'] ?? 0), isset($user['class_name']) ? (string) $user['class_name'] : null);
+
+    require_once __DIR__ . '/views/student/exam_portal.php';
+    exit;
+}
+
 if ($role !== 'admin') {
     http_response_code(403);
     echo '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Akses Ditolak</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;background:#f8fafc;color:#0f172a;">';
